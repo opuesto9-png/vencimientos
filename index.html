@@ -150,6 +150,8 @@
   .pdias.rojo{background:var(--red-bg);color:var(--red)}
   .pdias.nar{background:var(--org-bg);color:var(--org)}
   main{padding-bottom:90px}
+  .fmtbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+  .fmtbar.hidden{display:none}
   .toolbar2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-4px 0 12px}
   .toolbar2 select,.toolbar2 input[type=date]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);max-width:100%}
   .toolbar2 #fDoc{max-width:260px;min-width:0}
@@ -258,6 +260,7 @@
   </section>
 
   <section id="app" class="hidden">
+    <div class="fmtbar hidden" id="fmtbar"><div><b>🎨 El semáforo de colores de este Excel está desactualizado.</b><div class="grp">La app tiene reglas nuevas (por ejemplo, cursos que ya no vencen). Actualizalo para que el Excel pinte igual que la app. Los datos no se tocan.</div></div><button class="btn primary" id="btnFmt">Actualizar Excel</button></div>
     <div class="stats">
       <div class="stat s-all" data-f="todos"><div class="n" id="nPers">0</div><div class="l">Personas</div></div>
       <div class="stat s-red" data-f="rojo"><div class="n" id="nRed">0</div><div class="l">Documentos vencidos</div></div>
@@ -425,7 +428,13 @@ function tipoCol(h){
   if(!sinVto){ const m=h.match(/\((\d+)\s*mes/i); if(m) meses=+m[1]; else if(REALIZ.test(h)) meses=12; }
   return {meses,sinVto};
 }
+const REGLAS_V='r1', MARCA='_VencApp_Reglas';
+let firmaExcel='';
+function hashStr(s){ let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return (h>>>0).toString(36); }
+function firmaReglas(){ return REGLAS_V+'-'+hashStr(AVISO+'|'+cols.map(c=>c.letra+':'+(c.sinVto?'s':c.meses)).join(',')); }
 function procesar(wb){
+  const nm=((wb.Workbook&&wb.Workbook.Names)||[]).find(n=>n.Name===MARCA);
+  firmaExcel=nm?String(nm.Ref||'').replace(/"/g,''):'';
   sheetName=wb.SheetNames.find(n=>key(n)==='personal')||wb.SheetNames[0];
   const ws=wb.Sheets[sheetName];
   range=XLSX.utils.decode_range(ws['!ref']);
@@ -829,6 +838,61 @@ function ponerCelda(xml,ch){
   return xml.slice(0,ini)+cuerpo.slice(0,pos)+nueva+cuerpo.slice(pos)+xml.slice(fin);
 }
 
+// Colores del semáforo (iguales a los de la app)
+const DXF={verde:['FF006100','FFC6EFCE'],amarillo:['FF7F6000','FFFFEB9C'],rojo:['FF9C0006','FFFFC7CE'],naranja:['FF7F3F00','FFFFC000']};
+function idxDxf(st,fg,bg){
+  if(!/<dxfs\b/.test(st)) st=st.replace(/(<tableStyles\b|<colors\b|<extLst\b|<\/styleSheet>)/,'<dxfs count="0"></dxfs>$1');
+  st=st.replace(/<dxfs count="0"\s*\/>/,'<dxfs count="0"></dxfs>');
+  const ini=st.indexOf('<dxfs'), fin=st.indexOf('</dxfs>');
+  const lista=st.slice(st.indexOf('>',ini)+1,fin).match(/<dxf>[\s\S]*?<\/dxf>|<dxf\/>/g)||[];
+  let k=lista.findIndex(d=>d.includes('bgColor rgb="'+bg+'"')&&d.includes('color rgb="'+fg+'"'));
+  if(k<0){ k=lista.length;
+    st=st.slice(0,fin)+'<dxf><font><b/><color rgb="'+fg+'"/></font><fill><patternFill><bgColor rgb="'+bg+'"/></patternFill></fill></dxf>'+st.slice(fin);
+    st=st.replace(/<dxfs count="\d+"/,'<dxfs count="'+(k+1)+'"'); }
+  return {st,k};
+}
+function aplicarSemaforo(xml,st){
+  // 1) sacar las reglas de semáforo anteriores (las que arma esta app o el semáforo viejo); las demás quedan
+  const esNuestra=f=>/^(AND\(ISTEXT\(|AND\(ISNUMBER\(|ISNUMBER\()/.test(f);
+  let pos=-1;
+  xml=xml.replace(/<conditionalFormatting\b[^>]*>[\s\S]*?<\/conditionalFormatting>/g,(blk,off)=>{
+    const fs=[...blk.matchAll(/<formula>([\s\S]*?)<\/formula>/g)].map(m=>m[1]);
+    if(fs.length&&fs.every(esNuestra)){ if(pos<0) pos=off; return ''; }
+    return blk;
+  });
+  // 2) estilos
+  const D={}; for(const k of Object.keys(DXF)){ const r=idxDxf(st,DXF[k][0],DXF[k][1]); st=r.st; D[k]=r.k; }
+  // 3) reglas nuevas, agrupando columnas seguidas con la misma regla
+  let pr=0; xml.replace(/priority="(\d+)"/g,(m,n)=>{pr=Math.max(pr,+n);return m;});
+  const f0=filaEnc+1, f1=Math.max(500,ultimaFila+200);
+  const tipo=c=>c.sinVto?'s':String(c.meses);
+  const ord=cols.map(c=>({c,n:XLSX.utils.decode_col(c.letra)})).sort((x,y)=>x.n-y.n);
+  const grupos=[]; ord.forEach(x=>{ const g=grupos[grupos.length-1];
+    if(g&&g.t===tipo(x.c)&&x.n===g.fin+1){ g.fin=x.n; } else grupos.push({t:tipo(x.c),ini:x.n,fin:x.n,c:x.c}); });
+  const regla=(dx,f)=>'<cfRule type="expression" dxfId="'+dx+'" priority="'+(++pr)+'" stopIfTrue="1"><formula>'+f+'</formula></cfRule>';
+  let nuevo='';
+  grupos.forEach(g=>{
+    const A=XLSX.utils.encode_col(g.ini)+f0, sq=XLSX.utils.encode_col(g.ini)+f0+':'+XLSX.utils.encode_col(g.fin)+f1;
+    const txt='AND(ISTEXT('+A+'),LEN(TRIM('+A+'))&gt;0,NOT(OR(TRIM('+A+')="NO",TRIM('+A+')="NO APLICA",TRIM('+A+')="N/A",TRIM('+A+')="OK",TRIM('+A+')="SIN VENCIMIENTO")))';
+    let r=regla(D.naranja,txt);
+    if(g.t!=='s'){ const V=g.t==='0'?A:'EDATE('+A+','+g.t+')';
+      r+=regla(D.rojo,'AND(ISNUMBER('+A+'),'+V+'&lt;TODAY())')+regla(D.amarillo,'AND(ISNUMBER('+A+'),'+V+'-TODAY()&lt;='+AVISO+')'); }
+    r+=regla(D.verde,'ISNUMBER('+A+')');
+    nuevo+='<conditionalFormatting sqref="'+sq+'">'+r+'</conditionalFormatting>';
+  });
+  // 4) ubicar el bloque donde corresponde dentro de la hoja
+  if(pos<0){ const m=xml.match(/<conditionalFormatting\b/); if(m) pos=m.index; }
+  if(pos<0){ const m=xml.match(/<(dataValidations|hyperlinks|printOptions|pageMargins|pageSetup|headerFooter|rowBreaks|colBreaks|drawing|legacyDrawing|tableParts|extLst)\b/); pos=m?m.index:xml.indexOf('</worksheet>'); }
+  xml=xml.slice(0,pos)+nuevo+xml.slice(pos);
+  return {xml,st};
+}
+function marcarFirma(wx){
+  const def='<definedName name="'+MARCA+'" hidden="1">"'+firmaReglas()+'"</definedName>';
+  const re=new RegExp('<definedName name="'+MARCA+'"[^>]*>[^<]*</definedName>');
+  if(re.test(wx)) return wx.replace(re,def);
+  if(/<definedNames>/.test(wx)) return wx.replace('<definedNames>','<definedNames>'+def);
+  return wx.replace('</sheets>','</sheets><definedNames>'+def+'</definedNames>');
+}
 function generar(base){
   const cfb=XLSX.CFB.read(base,{type:'array'});
   const path=rutaHoja(cfb);
@@ -838,6 +902,9 @@ function generar(base){
   [...cambios.values()].sort((x,y)=>(y.header?1:0)-(x.header?1:0)||x.row-y.row||x.col-y.col).forEach(ch=>{xml=ponerCelda(xml,ch);});
   let maxFila=0; cambios.forEach(ch=>{ if(ch.nueva) maxFila=Math.max(maxFila,ch.row); });
   if(maxFila) xml=xml.replace(/(<autoFilter ref="[A-Z]+\d+:[A-Z]+)(\d+)"/,(m,x,n)=>+n<maxFila?x+maxFila+'"':m);
+  // semáforo del Excel siempre al día con las reglas de la app
+  const es=entrada(cfb,'xl/styles.xml'); const sem=aplicarSemaforo(xml,dec.decode(es.content)); xml=sem.xml;
+  const sb=enc.encode(sem.st); es.content=sb; es.size=sb.length;
   const bytes=enc.encode(xml);
   e.content=bytes; e.size=bytes.length;
   try{const w=entrada(cfb,'xl/workbook.xml');let wx=dec.decode(w.content);
@@ -845,6 +912,7 @@ function generar(base){
     let maxF=0; cambios.forEach(ch=>{ if(ch.nueva) maxF=Math.max(maxF,ch.row); });
     if(maxF){ const sn=sheetName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
       wx=wx.replace(new RegExp('(<definedName name="_xlnm._FilterDatabase"[^>]*>'+sn+'!\\$[A-Z]+\\$\\d+:\\$[A-Z]+\\$)(\\d+)'),(m,x,n)=>+n<maxF?x+maxF:m); }
+    wx=marcarFirma(wx);
     const wb2=enc.encode(wx); w.content=wb2; w.size=wb2.length;}catch(_){}
   return new Uint8Array(XLSX.CFB.write(cfb,{fileType:'zip',type:'array',compression:true}));
 }
@@ -865,8 +933,8 @@ async function permiso(h){
   if(p!=='granted') p=await h.requestPermission({mode:'readwrite'});
   return p==='granted';
 }
-async function guardar(){
-  if(ocupado||!cambios.size) return; ocupado=true;
+async function guardar(forzar){
+  if(ocupado||(!cambios.size&&forzar!==true)) return; ocupado=true;
   const btn=document.getElementById('btnSave'); btn.disabled=true;
   try{
     if(fileHandle){
@@ -880,7 +948,7 @@ async function guardar(){
       cambios.clear(); barra();
       const f2=await fileHandle.getFile(); lastMod=f2.lastModified;
       mostrar(out,f2.name,true);
-      aviso('✔ Guardado en el Excel. OneDrive lo sincroniza solo.');
+      aviso(forzar===true&&!cambios.size?'✔ Semáforo del Excel actualizado. OneDrive lo sincroniza solo.':'✔ Guardado en el Excel. OneDrive lo sincroniza solo.');
     } else {
       const out=generar(fileBytes);
       const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
@@ -906,7 +974,7 @@ function descargar(blob,nombre){
 }
 async function exportar(){
   try{
-    const out=cambios.size?generar(fileBytes):fileBytes;
+    const out=generar(fileBytes);
     const nombre=fileName.replace(/\.xlsx?$/i,'')+'.xlsx';
     const blob=new Blob([out],{type:XT}), f=new File([blob],nombre,{type:XT});
     if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){
@@ -1091,6 +1159,7 @@ function mostrar(bytes,nombre,mantener){
   const wb=XLSX.read(bytes,{type:'array',cellDates:true});
   people=procesar(wb); fileBytes=bytes; fileName=nombre;
   totales(); llenarDocs();
+  $('fmtbar').classList.toggle('hidden',firmaExcel===firmaReglas());
   $('btnExport').classList.remove('hidden'); $('btnCap').classList.remove('hidden');
   const modo=fileHandle?'<span class="sync">● Guarda directo en el archivo</span>':'<span class="sync off">● Guarda descargando una copia</span>';
   document.getElementById('sub').innerHTML='Hoy: '+fmt(today)+'<span class="fname"> · '+esc(nombre)+'</span> · '+modo;
@@ -1135,7 +1204,7 @@ async function actualizar(silencioso){
 }
 function cerrarArchivo(){
   if(cambios.size&&!confirm('Hay cambios sin guardar. ¿Cerrar igual y perderlos?')) return;
-  people=[]; cols=[]; fileBytes=null; fileHandle=null; cambios.clear(); $('btnExport').classList.add('hidden'); $('btnCap').classList.add('hidden'); barra(); cerrarFicha();
+  people=[]; cols=[]; fileBytes=null; fileHandle=null; cambios.clear(); $('fmtbar').classList.add('hidden'); $('btnExport').classList.add('hidden'); $('btnCap').classList.add('hidden'); barra(); cerrarFicha();
   document.getElementById('list').innerHTML='';
   document.getElementById('q').value='';
   document.getElementById('file').value='';
@@ -1154,6 +1223,7 @@ setInterval(()=>{if(!document.hidden) actualizar(true);},60000);
 document.getElementById('btnClose').onclick=cerrarArchivo;
 document.getElementById('btnSave').onclick=guardar;
 $('btnExport').onclick=exportar;
+$('btnFmt').onclick=()=>guardar(true);
 $('btnCap').onclick=captura;
 $('btnNuevaP').onclick=formPersona;
 $('btnNuevoC').onclick=formCurso;
@@ -1196,7 +1266,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if(editando>=0||ed
 window.addEventListener('beforeunload',e=>{if(cambios.size){e.preventDefault();e.returnValue='';}});
 
 /* ---------- Actualización automática de la app ---------- */
-const APP_V='2026-12-14.1';
+const APP_V='2026-12-14.2';
 let avisoVersion=false;
 async function revisarVersion(){
   if(location.protocol!=='https:'&&location.hostname!=='localhost') return;
