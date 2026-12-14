@@ -149,6 +149,19 @@
   .cat .cbt .vermas{margin:0}
   .pdias.rojo{background:var(--red-bg);color:var(--red)}
   .pdias.nar{background:var(--org-bg);color:var(--org)}
+  .rbody{padding-top:8px}
+  .rcat{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.03em;margin:14px 0 4px}
+  .rrow{padding:9px 4px;border-top:1px solid var(--line);cursor:pointer}
+  .rrow:hover{background:#fafbfc}
+  .rtop{display:flex;align-items:baseline;gap:10px}
+  .rnom{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+  .rnum{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+  .rsep{color:var(--mute);font-weight:400}
+  .rven{color:var(--red)}
+  .rbar{display:flex;height:9px;border-radius:5px;overflow:hidden;margin:6px 0 4px;background:#eef0f3}
+  .rbar i{display:block;height:100%}
+  .rdet{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:600}
+  .rv{color:var(--grn)} .ry{color:var(--yel)} .rr{color:var(--red)} .rs{color:var(--mute);margin-left:auto;font-weight:400}
   main{padding-bottom:90px}
   .fmtbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:12px 14px;margin-bottom:14px}
   .fmtbar.hidden{display:none}
@@ -240,6 +253,7 @@
   <div style="display:flex;gap:8px">
     <button class="btn hidden" id="btnInstall">📲 Instalar</button>
     <button class="btn hidden" id="btnRefresh" title="Traer la última versión del Excel">⟳ Actualizar</button>
+    <button class="btn hidden" id="btnRes" title="Resumen por documento: total / vencidos">📊</button>
     <button class="btn hidden" id="btnCap" title="Sacar captura de lo que se está viendo">📷</button>
     <button class="btn hidden" id="btnExport" title="Descargar o compartir el Excel completo">⬇ Excel</button>
     <button class="btn hidden" id="btnClose" title="Borra los datos de la pantalla">Cerrar</button>
@@ -1084,6 +1098,33 @@ async function captura(){
   }catch(err){ alert('No pude generar la captura: '+err.message); }
 }
 
+/* ---------- Resumen por documento: total / vencidos ---------- */
+function abrirResumen(){
+  const tot=people.length, por={};
+  people.forEach(p=>p.docs.forEach(d=>{ const o=por[d.ci]||(por[d.ci]={rojo:0,amarillo:0,verde:0}); if(d.st in o) o[d.st]++; }));
+  let h='<div class="top"><div><h2>📊 Resumen por documento</h2><div class="grp" style="font-size:13px">'+tot+' personas · al '+fmt(today)+' · total / vencidos</div></div><button class="btn" data-cerrar>✕</button></div><div class="body rbody">'+
+    '<div class="legend" style="margin:0 0 6px"><span><i class="dot d-grn"></i>Vigentes</span><span><i class="dot d-yel"></i>Vencen en '+AVISO+' días</span><span><i class="dot d-red"></i>Vencidos</span><span><i class="dot d-gry"></i>Sin cargar / pendiente / no aplica</span></div>';
+  CATS_VISTA().forEach(ct=>{
+    const cs=cols.map((c,i)=>({c,i})).filter(x=>x.c.cat===ct.id&&!x.c.sinVto); if(!cs.length) return;
+    h+='<div class="rcat">'+ct.ico+' '+esc(ct.nom)+'</div>';
+    cs.forEach(({c,i})=>{
+      const o=por[i]||{rojo:0,amarillo:0,verde:0}, vig=o.verde+o.amarillo, resto=Math.max(0,tot-vig-o.rojo), pc=n=>(tot?n/tot*100:0)+'%';
+      h+='<div class="rrow" data-rdoc="'+i+'" title="Ver quiénes lo tienen vencido"><div class="rtop"><span class="rnom">'+esc(c.nombre)+'</span>'+
+        '<span class="rnum">'+tot+'<span class="rsep"> / </span><span class="rven">'+o.rojo+'</span></span></div>'+
+        '<div class="rbar"><i style="width:'+pc(o.verde)+';background:#2e9e55"></i><i style="width:'+pc(o.amarillo)+';background:#e0a800"></i><i style="width:'+pc(o.rojo)+';background:var(--red)"></i><i style="width:'+pc(resto)+';background:#d5d9e0"></i></div>'+
+        '<div class="rdet"><span class="rv">'+vig+' vigentes</span>'+(o.amarillo?'<span class="ry">'+o.amarillo+' vencen pronto</span>':'')+'<span class="rr">'+o.rojo+' vencidos</span><span class="rs">'+resto+' sin cargar</span></div></div>';
+    });
+  });
+  h+='<p class="grp" style="margin:10px 0 0">Tocá un documento para ver quiénes lo tienen vencido. Los cursos sin vencimiento (PASE, Teórico Ley) no se cuentan.</p></div>';
+  abrirForm(h);
+  $('modal2').querySelectorAll('[data-rdoc]').forEach(el=>el.onclick=()=>{
+    cerrarFormUI(); history.replaceState({v:'filtro'},'');
+    $('fDoc').value=el.dataset.rdoc; $('fPer').value=''; $('rango').classList.add('hidden'); $('q').value='';
+    filtro='rojo'; vista='docs'; document.querySelectorAll('#vista button').forEach(x=>x.classList.toggle('on',x.dataset.v==='docs'));
+    render(); window.scrollTo(0,0);
+  });
+}
+
 /* ---------- Formularios: alta de persona y curso nuevo ---------- */
 function abrirForm(html){
   $('modal2').innerHTML=html; $('ov2').classList.add('show');
@@ -1160,7 +1201,7 @@ function mostrar(bytes,nombre,mantener){
   people=procesar(wb); fileBytes=bytes; fileName=nombre;
   totales(); llenarDocs();
   $('fmtbar').classList.toggle('hidden',firmaExcel===firmaReglas());
-  $('btnExport').classList.remove('hidden'); $('btnCap').classList.remove('hidden');
+  $('btnExport').classList.remove('hidden'); $('btnCap').classList.remove('hidden'); $('btnRes').classList.remove('hidden');
   const modo=fileHandle?'<span class="sync">● Guarda directo en el archivo</span>':'<span class="sync off">● Guarda descargando una copia</span>';
   document.getElementById('sub').innerHTML='Hoy: '+fmt(today)+'<span class="fname"> · '+esc(nombre)+'</span> · '+modo;
   document.getElementById('start').classList.add('hidden');
@@ -1204,7 +1245,7 @@ async function actualizar(silencioso){
 }
 function cerrarArchivo(){
   if(cambios.size&&!confirm('Hay cambios sin guardar. ¿Cerrar igual y perderlos?')) return;
-  people=[]; cols=[]; fileBytes=null; fileHandle=null; cambios.clear(); $('fmtbar').classList.add('hidden'); $('btnExport').classList.add('hidden'); $('btnCap').classList.add('hidden'); barra(); cerrarFicha();
+  people=[]; cols=[]; fileBytes=null; fileHandle=null; cambios.clear(); $('fmtbar').classList.add('hidden'); $('btnExport').classList.add('hidden'); $('btnCap').classList.add('hidden'); $('btnRes').classList.add('hidden'); barra(); cerrarFicha();
   document.getElementById('list').innerHTML='';
   document.getElementById('q').value='';
   document.getElementById('file').value='';
@@ -1223,6 +1264,7 @@ setInterval(()=>{if(!document.hidden) actualizar(true);},60000);
 document.getElementById('btnClose').onclick=cerrarArchivo;
 document.getElementById('btnSave').onclick=guardar;
 $('btnExport').onclick=exportar;
+$('btnRes').onclick=abrirResumen;
 $('btnFmt').onclick=()=>guardar(true);
 $('btnCap').onclick=captura;
 $('btnNuevaP').onclick=formPersona;
@@ -1266,7 +1308,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if(editando>=0||ed
 window.addEventListener('beforeunload',e=>{if(cambios.size){e.preventDefault();e.returnValue='';}});
 
 /* ---------- Actualización automática de la app ---------- */
-const APP_V='2026-12-14.2';
+const APP_V='2026-12-14.3';
 let avisoVersion=false;
 async function revisarVersion(){
   if(location.protocol!=='https:'&&location.hostname!=='localhost') return;
