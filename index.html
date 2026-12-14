@@ -157,6 +157,8 @@
   .rper:first-child{border-top:0}
   .rper:hover{background:#fdeaea}
   .rper .rf{width:100%;font-size:12px;color:var(--red)}
+  .rlist.lv{border-color:#bfe3c9;background:#f3fbf5} .rlist.lv .rper{border-top-color:#d6eedd} .rlist.lv .rper:hover{background:#e6f5ea} .rlist.lv .rf{color:var(--grn)}
+  .rlist.la{border-color:#f3d36b;background:#fffbea} .rlist.la .rper{border-top-color:#f6e8b8} .rlist.la .rper:hover{background:#fff4cc} .rlist.la .rf{color:var(--yel)}
   .rcat{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.03em;margin:14px 0 4px}
   .rrow{padding:9px 4px;border-top:1px solid var(--line);cursor:pointer}
   .rrow:hover{background:#fafbfc}
@@ -1108,26 +1110,39 @@ async function captura(){
 /* ---------- Resumen por documento: total / vencidos ---------- */
 function abrirResumen(){
   const tot=people.length, por={};
-  people.forEach((p,pi)=>p.docs.forEach(d=>{ const o=por[d.ci]||(por[d.ci]={rojo:0,amarillo:0,verde:0,lista:[]}); if(d.st in o) o[d.st]++; if(d.st==='rojo') o.lista.push({p,pi,d}); }));
+  people.forEach((p,pi)=>p.docs.forEach(d=>{ const o=por[d.ci]||(por[d.ci]={rojo:0,amarillo:0,verde:0,ven:[],vig:[],ama:[]});
+    if(d.st in o) o[d.st]++;
+    if(d.st==='rojo') o.ven.push({p,pi,d});
+    if(d.st==='verde'||d.st==='amarillo') o.vig.push({p,pi,d});
+    if(d.st==='amarillo') o.ama.push({p,pi,d}); }));
+  const persona=(r,i,cls,txt)=>'<div class="rper '+cls+'" data-pi="'+r.pi+'" data-ci="'+i+'"><b>'+esc(r.p.nombre)+'</b><span class="grp">'+esc(r.p.id)+'</span><span class="rf">'+txt+'</span></div>';
+  const lista=(i,k,arr,cls,txt)=>arr.length?'<div class="rlist '+cls+' hidden" id="rl'+i+k+'">'+arr.map(r=>persona(r,i,'',txt(r))).join('')+'</div>':'';
   let h='<div class="top"><div><h2>📊 Resumen por documento</h2><div class="grp" style="font-size:13px">'+tot+' personas · al '+fmt(today)+' · total / vencidos</div></div><button class="btn" data-cerrar>✕</button></div><div class="body rbody">'+
     '<div class="legend" style="margin:0 0 6px"><span><i class="dot d-grn"></i>Vigentes</span><span><i class="dot d-yel"></i>Vencen en '+AVISO+' días</span><span><i class="dot d-red"></i>Vencidos</span><span><i class="dot d-gry"></i>Sin cargar / pendiente / no aplica</span></div>';
   CATS_VISTA().forEach(ct=>{
     const cs=cols.map((c,i)=>({c,i})).filter(x=>x.c.cat===ct.id&&!x.c.sinVto); if(!cs.length) return;
     h+='<div class="rcat">'+ct.ico+' '+esc(ct.nom)+'</div>';
     cs.forEach(({c,i})=>{
-      const o=por[i]||{rojo:0,amarillo:0,verde:0,lista:[]}, vig=o.verde+o.amarillo, resto=Math.max(0,tot-vig-o.rojo), pc=n=>(tot?n/tot*100:0)+'%';
-      h+='<div class="rrow" data-rdoc="'+i+'" title="Ver quiénes lo tienen vencido"><div class="rtop"><span class="rnom">'+esc(c.nombre)+'</span>'+
-        '<span class="rnum">'+tot+'<span class="rsep"> / </span><span class="rven'+(o.rojo?' rclick':'')+'" data-rven="'+i+'" title="Ver quiénes">'+o.rojo+'</span></span></div>'+
+      const o=por[i]||{rojo:0,amarillo:0,verde:0,ven:[],vig:[],ama:[]}, vig=o.verde+o.amarillo, resto=Math.max(0,tot-vig-o.rojo), pc=n=>(tot?n/tot*100:0)+'%';
+      o.ven.sort((x,y)=>x.d.venc-y.d.venc); o.vig.sort((x,y)=>x.d.venc-y.d.venc); o.ama.sort((x,y)=>x.d.venc-y.d.venc);
+      const bt=(k,n,cls,txt)=>n?'<span class="'+cls+' rclick" data-rl="'+i+'|'+k+'">'+txt+' ▾</span>':'<span class="'+cls+'">'+txt+'</span>';
+      h+='<div class="rrow" data-rdoc="'+i+'" title="Ver en la lista"><div class="rtop"><span class="rnom">'+esc(c.nombre)+'</span>'+
+        '<span class="rnum">'+tot+'<span class="rsep"> / </span><span class="rven'+(o.rojo?' rclick':'')+'"'+(o.rojo?' data-rl="'+i+'|ven"':'')+' title="Ver quiénes">'+o.rojo+'</span></span></div>'+
         '<div class="rbar"><i style="width:'+pc(o.verde)+';background:#2e9e55"></i><i style="width:'+pc(o.amarillo)+';background:#e0a800"></i><i style="width:'+pc(o.rojo)+';background:var(--red)"></i><i style="width:'+pc(resto)+';background:#d5d9e0"></i></div>'+
-        '<div class="rdet"><span class="rv">'+vig+' vigentes</span>'+(o.amarillo?'<span class="ry">'+o.amarillo+' vencen pronto</span>':'')+'<span class="rr'+(o.rojo?' rclick':'')+'" data-rven="'+i+'">'+o.rojo+' vencidos'+(o.rojo?' ▾':'')+'</span><span class="rs">'+resto+' sin cargar</span></div>'+
-        (o.rojo?'<div class="rlist hidden" id="rl'+i+'">'+o.lista.sort((x,y)=>x.d.venc-y.d.venc).map(r=>'<div class="rper" data-pi="'+r.pi+'" data-ci="'+i+'"><b>'+esc(r.p.nombre)+'</b><span class="grp">'+esc(r.p.id)+'</span><span class="rf">venció '+fmt(r.d.venc)+' · hace '+(-r.d.dias)+' d</span></div>').join('')+'</div>':'')+'</div>';
+        '<div class="rdet">'+bt('vig',vig,'rv',vig+' vigentes')+(o.amarillo?bt('ama',o.amarillo,'ry',o.amarillo+' vencen pronto'):'')+bt('ven',o.rojo,'rr',o.rojo+' vencidos')+'<span class="rs">'+resto+' sin cargar</span></div>'+
+        lista(i,'vig',o.vig,'lv',r=>(r.d.st==='amarillo'?'⚠ ':'')+'vence '+fmt(r.d.venc)+' · '+enDias(r.d.dias))+
+        lista(i,'ama',o.ama,'la',r=>'vence '+fmt(r.d.venc)+' · '+enDias(r.d.dias))+
+        lista(i,'ven',o.ven,'lr',r=>'venció '+fmt(r.d.venc)+' · hace '+(-r.d.dias)+' d')+'</div>';
     });
   });
-  h+='<p class="grp" style="margin:10px 0 0">Tocá el número rojo para ver quiénes lo tienen vencido (y una persona para abrir su ficha), o el nombre del documento para verlo en la lista. Los cursos sin vencimiento (PASE, Teórico Ley) no se cuentan.</p></div>';
+  h+='<p class="grp" style="margin:10px 0 0">Tocá los vigentes, los que vencen pronto o los vencidos para ver quiénes son (y una persona para abrir su ficha). Tocá el nombre del documento para verlo en la lista. Los cursos sin vencimiento (PASE, Teórico Ley) no se cuentan.</p></div>';
   abrirForm(h);
-  // tocar el número rojo (o "N vencidos") despliega la lista de quiénes son, ahí mismo
-  $('modal2').querySelectorAll('[data-rven]').forEach(el=>el.onclick=ev=>{ ev.stopPropagation();
-    const l=$('rl'+el.dataset.rven); if(l) l.classList.toggle('hidden'); });
+  // tocar un número despliega la lista de quiénes son, ahí mismo (una por documento a la vez)
+  $('modal2').querySelectorAll('[data-rl]').forEach(el=>el.onclick=ev=>{ ev.stopPropagation();
+    const [i,k]=el.dataset.rl.split('|'), l=$('rl'+i+k); if(!l) return;
+    const abrir=l.classList.contains('hidden');
+    ['vig','ama','ven'].forEach(x=>{ const o=$('rl'+i+x); if(o) o.classList.add('hidden'); });
+    if(abrir) l.classList.remove('hidden'); });
   $('modal2').querySelectorAll('.rper').forEach(el=>el.onclick=ev=>{ ev.stopPropagation();
     cerrarFormUI(); history.replaceState({v:null},''); editando=+el.dataset.ci; editP=-1; ficha(+el.dataset.pi); });
   $('modal2').querySelectorAll('[data-rdoc]').forEach(el=>el.onclick=()=>{
@@ -1321,7 +1336,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if(editando>=0||ed
 window.addEventListener('beforeunload',e=>{if(cambios.size){e.preventDefault();e.returnValue='';}});
 
 /* ---------- Actualización automática de la app ---------- */
-const APP_V='2026-12-14.5';
+const APP_V='2026-12-14.6';
 let avisoVersion=false;
 async function revisarVersion(){
   if(location.protocol!=='https:'&&location.hostname!=='localhost') return;
