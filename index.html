@@ -344,7 +344,7 @@ const NO_DOC=['(SAP)','ID/Number','Apellido','Nombre','Mail Personal','Mail Hall
 // Columnas con FECHA DE REALIZACIÓN (se suma la vigencia); el resto son fechas de vencimiento
 // Cursos del sindicato SIN vencimiento: solo se registra la fecha de realización
 // Todo lo que empiece con "PASE" es del sindicato y no vence; además, estos nombres aunque cambien de prefijo
-const SIN_VTO=/^pase\b|seguridad en procesos|sga etiquetado|riesgo electrico|plan de verano|plan de invierno|linea de fuego|proteccion de manos|reglas que salvan vidas|partes moviles|disciplina operativa/;
+const SIN_VTO=/^pase\b|seguridad en procesos|sga etiquetado|riesgo electrico|plan de verano|plan de invierno|linea de fuego|proteccion de manos|reglas que salvan vidas|partes moviles|disciplina operativa|teorico ley|ideal driver/;
 const REALIZ=/^(Expectativas|Inducci[oó]n SHELL|SHELL|PAE|Seguridad en Procesos|SGA|RIESGO|PLAN DE|PASE)/i;
 // Datos personales que se muestran en la ficha (en este orden)
 const PERS=['ID/Number','(SAP)','DNI','CUIL','Fecha de Nacimiento','Tarea s/ AFIP','Celular','Mail Personal','Mail Halli',
@@ -1196,7 +1196,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if(editando>=0||ed
 window.addEventListener('beforeunload',e=>{if(cambios.size){e.preventDefault();e.returnValue='';}});
 
 /* ---------- Actualización automática de la app ---------- */
-const APP_V='2026-11-28.1';
+const APP_V='2026-12-14.1';
 let avisoVersion=false;
 async function revisarVersion(){
   if(location.protocol!=='https:'&&location.hostname!=='localhost') return;
